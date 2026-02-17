@@ -1,0 +1,43 @@
+# 按钮模板配置文件
+
+# 按钮模板列表（按优先级排序，数字越小优先级越高）
+templates:
+  - name: "menu_1"
+    path: "button/menu_1.png"
+    action: "click"
+    key: null
+    confidence: 0.9
+    chinese_name: "菜单"
+    priority: 1
+
+  - name: "skip_1"
+    path: "button/skip_1.png"
+    action: "click"
+    key: null
+    confidence: 0.9
+    chinese_name: "跳过"
+    priority: 2
+
+  - name: "dialog_1"
+    path: "button/dialog_1.png"
+    action: "click"
+    key: null
+    confidence: 0.9
+    chinese_name: "对话1"
+    priority: 3
+
+  - name: "dialog_2"
+    path: "button/dialog_2.png"
+    action: "click"
+    key: null
+    confidence: 0.9
+    chinese_name: "对话2"
+    priority: 4
+
+  - name: "confirm_1"
+    path: "button/confirm_1.png"
+    action: "click"
+    key: null
+    confidence: 0.9
+    chinese_name: "确认"
+    priority: 5

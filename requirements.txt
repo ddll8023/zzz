@@ -1,0 +1,6 @@
+pywin32
+pyautogui
+opencv-python
+numpy
+PyYAML
+mss

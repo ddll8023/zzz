@@ -1,0 +1,13 @@
+# 绝区零自动对话跳过脚本 - 配置文件
+
+# 窗口配置
+window:
+  title: "绝区零"
+  timeout: 10.0      # 窗口查找超时时间(秒)
+
+# 控制器配置
+controller:
+  # 最大等待时间（秒）
+  max_wait_time: 30
+
+  templates_dir_name: 'templates'
