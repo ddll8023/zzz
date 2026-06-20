@@ -87,6 +87,14 @@ class RecognitionChannel(ABC):
 		"""返回本通道负责的模板列表"""
 		...
 
+	def acknowledge(self, template_name: str) -> None:
+		"""
+		标记某模板已被执行（进入冷却）
+
+		默认实现为空操作，需要冷却机制的通道自行覆盖。
+		"""
+		pass
+
 
 class ButtonChannel(RecognitionChannel):
 	"""
@@ -95,7 +103,7 @@ class ButtonChannel(RecognitionChannel):
 	识别所有按钮模板，使用最佳匹配策略。
 	"""
 
-	def __init__(self, recognizer: ImageRecognizer):
+	def __init__(self, recognizer: ImageRecognizer, cooldown_time: float = 0.5):
 		super().__init__(
 			name="button",
 			recognizer=recognizer,
@@ -103,15 +111,93 @@ class ButtonChannel(RecognitionChannel):
 		)
 		# 从 YAML 加载所有模板（已按优先级排序）
 		self._templates: List[ButtonTemplate] = get_all_templates()
+		# 冷却机制：防止同一模板被重复触发
+		self._cooldowns: dict[str, float] = {}       # 冷却字典 {path: 到期时间戳}
+		self._cooldown_time: float = cooldown_time    # 冷却时长（秒）
+		# 连续命中追踪（5秒内同一模板命中超过3次则跳过，防卡死）
+		self._hit_counts: dict[str, Tuple[int, float]] = {}
+		# 焦点模式：触发某模板后，下一帧只匹配特定目标模板
+		self._focus_targets: Optional[set[str]] = None  # 目标模板路径集合
+		self._focus_expiry: float = 0.0                  # 焦点模式到期时间
 
 	def _recognize(self, image: np.ndarray) -> ChannelResult:
-		# 遍历所有按钮模板，每个模板使用各自的置信度阈值，找到后立即返回
-		template_confidences: dict[str, float] = {t.path: t.confidence for t in self._templates}
+		now = time.time()
+
+		# 过滤掉冷却中的模板
+		active_templates: List[ButtonTemplate] = [
+			t for t in self._templates
+			if t.path not in self._cooldowns or now >= self._cooldowns[t.path]
+		]
+
+		if not active_templates:
+			logger.debug("全部模板均在冷却中，跳过本轮识别")
+			return ChannelResult(
+				channel_name=self.name,
+				template_name=None,
+				recognition=None,
+				vision_cost_ms=0.0,
+				action_type=None,
+				action_key=None
+			)
+
+		# 清理已过期的冷却记录
+		expired = [k for k, v in self._cooldowns.items() if now >= v]
+		for k in expired:
+			del self._cooldowns[k]
+		expired_hits = [k for k, v in self._hit_counts.items() if now - v[1] > 5.0]
+		for k in expired_hits:
+			del self._hit_counts[k]
+
+		# 焦点模式下只保留目标模板（屏蔽其他模板干扰）
+		if self._focus_targets is not None and now < self._focus_expiry:
+			active_templates = [t for t in active_templates if t.path in self._focus_targets]
+			if not active_templates:
+				logger.debug(f"焦点目标尚未出现，等待中")
+				return ChannelResult(
+					channel_name=self.name,
+					template_name=None,
+					recognition=None,
+					vision_cost_ms=0.0,
+					action_type=None,
+					action_key=None
+				)
+		else:
+			# 焦点模式已过期，自动清除
+			if self._focus_targets is not None:
+				self._focus_targets = None
+				self._focus_expiry = 0.0
+
+		# 只对活跃模板进行识别
+		template_confidences: dict[str, float] = {t.path: t.confidence for t in active_templates}
 		template_name, result = self.recognizer.find_best_template(
-			image, [t.path for t in self._templates], template_confidences=template_confidences
+			image, [t.path for t in active_templates], template_confidences=template_confidences
 		)
 
 		if template_name is not None and result is not None and result.found:
+			# 检查连续命中上限（5秒内同一模板命中超过3次则跳过，防卡死）
+			count_info = self._hit_counts.get(template_name)
+			if count_info:
+				hit_count, first_hit = count_info
+				if now - first_hit < 5.0 and hit_count >= 3:
+					logger.warning(f"模板 [{template_name}] 短时内连续命中{hit_count}次，跳过本轮")
+					return ChannelResult(
+						channel_name=self.name,
+						template_name=None,
+						recognition=None,
+						vision_cost_ms=0.0,
+						action_type=None,
+						action_key=None
+					)
+				self._hit_counts[template_name] = (hit_count + 1, first_hit)
+			else:
+				self._hit_counts[template_name] = (1, now)
+
+			# 焦点目标已匹配，退出焦点模式
+			if self._focus_targets and template_name in self._focus_targets:
+				logger.debug(f"焦点目标 [{template_name}] 已匹配，退出焦点模式")
+				self._focus_targets = None
+				self._focus_expiry = 0.0
+
 			# 从路径中提取模板名称
 			template_name_only = template_name.replace("button/", "").replace(".png", "")
 			template_obj = get_template_by_name(template_name_only)
@@ -136,6 +222,31 @@ class ButtonChannel(RecognitionChannel):
 			action_type=None,
 			action_key=None
 		)
+
+	def acknowledge(self, template_name: str) -> None:
+		"""标记某模板已被执行，进入冷却并检查焦点转向"""
+		self._cooldowns[template_name] = time.time() + self._cooldown_time
+		logger.info(f"模板进入冷却: [{template_name}], 冷却时间={self._cooldown_time}s")
+
+		# 检查模板是否有 focus_next 配置，进入焦点模式
+		name_only = template_name.replace("button/", "").replace(".png", "")
+		template_obj = get_template_by_name(name_only)
+		if template_obj and template_obj.focus_next:
+			focus_path = f"button/{template_obj.focus_next}.png"
+			self._focus_targets = {focus_path}
+			self._focus_expiry = time.time() + self._cooldown_time
+			logger.info(f"进入焦点模式: 仅识别 [{template_obj.focus_next}], 超时={self._cooldown_time}s")
+		else:
+			# 没有焦点目标时清空焦点状态
+			self._focus_targets = None
+			self._focus_expiry = 0.0
+
+	def reset_cooldowns(self) -> None:
+		"""清空所有冷却和焦点状态（重启/重置时调用）"""
+		self._cooldowns.clear()
+		self._hit_counts.clear()
+		self._focus_targets = None
+		self._focus_expiry = 0.0
 
 	def get_template_names(self) -> List[str]:
 		return [t.path for t in self._templates]
@@ -177,4 +288,23 @@ class ChannelScheduler:
 
 		logger.debug("所有通道均未命中")
 		return None
+
+	def acknowledge(self, channel_result: ChannelResult) -> None:
+		"""
+		通知对应通道：模板已被执行，进入冷却
+
+		根据 channel_result 中的通道名称路由到正确的通道实例。
+		"""
+		if not channel_result.template_name:
+			return
+		for channel in self._channels:
+			if channel.name == channel_result.channel_name:
+				channel.acknowledge(channel_result.template_name)
+				break
+
+	def reset_cooldowns(self) -> None:
+		"""清空所有通道的冷却状态"""
+		for channel in self._channels:
+			if hasattr(channel, 'reset_cooldowns'):
+				channel.reset_cooldowns()
 

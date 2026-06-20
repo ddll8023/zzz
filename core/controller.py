@@ -68,6 +68,7 @@ class Controller(QObject):
 			self.overlay = Overlay()
 			self._connect_signals()
 			self.overlay.show()
+			self.status_changed.emit("已暂停")
 
 		self._keyboard_listener = None
 
@@ -81,9 +82,11 @@ class Controller(QObject):
 
 	def _init_channels(self) -> None:
 		"""初始化识别通道调度器"""
+		controller_config: dict[str, Any] = self.config.get('controller', {})
+		cooldown_time: float = controller_config.get('cooldown_time', 0.5)
 		self.channel_scheduler: ChannelScheduler = ChannelScheduler()
 		# 按钮标准通道
-		btn_channel = ButtonChannel(self.image_recognizer)
+		btn_channel = ButtonChannel(self.image_recognizer, cooldown_time=cooldown_time)
 		self.channel_scheduler.register(btn_channel)
 
 	def _connect_signals(self):
@@ -104,6 +107,8 @@ class Controller(QObject):
 		self.running = True
 		self.should_stop = False
 
+		# 启动时清空冷却状态（防止上次运行的残留影响）
+		self.channel_scheduler.reset_cooldowns()
 		self._start_keyboard_listener()
 		try:
 			self._run_loop()
@@ -117,6 +122,8 @@ class Controller(QObject):
 		self.should_stop = True
 		if self._keyboard_listener:
 			self._keyboard_listener.stop()
+		# 停止时清空冷却状态
+		self.channel_scheduler.reset_cooldowns()
 		if self.overlay:
 			self.overlay.close()
 		# 清理资源
@@ -176,10 +183,13 @@ class Controller(QObject):
 				# 5. 发送视觉信号
 				self.vision_updated.emit(cn_name, channel_result.recognition.confidence, f"{channel_result.vision_cost_ms:.0f}ms")
 
-				# 6. 执行动作
+				# 6. 先标记冷却（确保即使动作执行异常，冷却也被应用）
+				self.channel_scheduler.acknowledge(channel_result)
+
+				# 7. 执行动作
 				detail, action_cost = self._execute_action(hwnd, channel_result, cn_name)
 
-				# 7. 发送动作信号
+				# 8. 发送动作信号
 				self.action_triggered.emit(cn_name, detail, f"{action_cost:.0f}ms")
 
 			except Exception as e:

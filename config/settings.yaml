@@ -11,3 +11,9 @@ controller:
   max_wait_time: 30
 
   templates_dir_name: 'templates'
+
+  # 模板冷却时间（秒）
+  # 同一模板被触发后，在此时间内不会被再次匹配
+  # 防止跳过→确认过渡中重复识别跳过按钮
+  # 可根据游戏实际过渡动画时长调优（建议 0.3~1.0）
+  cooldown_time: 0.5

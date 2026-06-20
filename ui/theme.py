@@ -25,6 +25,29 @@ class Theme:
     FONT_FAMILY = '"Segoe UI", "Microsoft YaHei", sans-serif'
     FONT_MONO = '"Consolas", "Monospace"'
 
+    # 面板表面色
+    SURFACE = "#2A2A2A"
+
+    # 发光色（用于阴影和分隔线）
+    GLOW_RUNNING = "rgba(57, 255, 20, 0.4)"
+    GLOW_WAITING = "rgba(255, 191, 0, 0.4)"
+    GLOW_STOPPED = "rgba(255, 127, 80, 0.4)"
+
+    # 布局常量
+    FIXED_WIDTH = 280
+    FIXED_WIDTH_RATIO = 0.14
+    POS_BOTTOM_OFFSET_RATIO = 0.35
+    RADIUS = 8
+    PADDING = 10
+    SPACING = 6
+
+    # 分隔线颜色
+    DIVIDER_STYLE = "rgba(255, 255, 255, 0.06)"
+
+    # 进度条渐变（霓虹绿 -> 春绿 -> 电光蓝）
+    PROGRESS_BAR = "qlineargradient(x1:0, y1:0, x2:1, y2:0, " \
+                   "stop:0 #39FF14, stop:0.5 #00FF7F, stop:1 #00FFFF)"
+
     # 通用样式表 (QSS)
     GLOBAL_STYLES = f"""
         QWidget {{

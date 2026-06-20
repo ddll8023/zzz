@@ -1,6 +1,8 @@
-# -*- coding: utf-8 -*-
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel
-from PySide6.QtCore import Qt, QTimer
+"""
+视觉感知组件 - 显示识别目标、置信度进度条和耗时
+"""
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar
+from PySide6.QtCore import QTimer
 from ..theme import Theme
 
 class VisionWidget(QWidget):
@@ -9,33 +11,65 @@ class VisionWidget(QWidget):
         super().__init__(parent)
         self.init_ui()
 
-    def init_ui(self):
+    def init_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(5)
+        layout.setContentsMargins(Theme.PADDING, Theme.PADDING,
+                                  Theme.PADDING, Theme.PADDING)
+        layout.setSpacing(Theme.SPACING)
 
-        # 标题
         self.title_label = QLabel("视觉感知")
-        self.title_label.setStyleSheet(f"color: {Theme.TEXT_SECONDARY}; font-size: 10px;")
+        self.title_label.setStyleSheet(
+            f"color: {Theme.TEXT_SECONDARY}; font-size: 10px;"
+        )
 
-        # 目标内容
+        target_layout = QHBoxLayout()
+        self.icon_label = QLabel("\U0001F50D")
+        self.icon_label.setStyleSheet("font-size: 12px;")
         self.target_label = QLabel("扫描中...")
-        self.target_label.setStyleSheet(f"color: {Theme.TEXT_PRIMARY}; font-size: 16px; font-weight: bold;")
+        self.target_label.setStyleSheet(
+            f"color: {Theme.TEXT_PRIMARY}; font-size: 16px; font-weight: bold;"
+        )
+        target_layout.addWidget(self.icon_label)
+        target_layout.addWidget(self.target_label)
+        target_layout.addStretch()
 
-        # 置信度
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(4)
+        self.progress_bar.setStyleSheet(f"""
+            QProgressBar {{
+                background-color: rgba(255, 255, 255, 0.08);
+                border: none;
+                border-radius: 2px;
+            }}
+            QProgressBar::chunk {{
+                background: {Theme.PROGRESS_BAR};
+                border-radius: 2px;
+            }}
+        """)
+
+        info_layout = QHBoxLayout()
         self.conf_label = QLabel("置信度: --%")
-        self.conf_label.setStyleSheet(f"color: {Theme.INFO_BLUE}; font-family: '{Theme.FONT_MONO}';")
-
-        # 耗时
-        self.duration_label = QLabel("耗时: 0ms")
-        self.duration_label.setStyleSheet(f"color: {Theme.TEXT_SECONDARY}; font-family: '{Theme.FONT_MONO}'; font-size: 10px;")
+        self.conf_label.setStyleSheet(
+            f"color: {Theme.INFO_BLUE}; "
+            f"font-family: {Theme.FONT_MONO}; font-size: 11px;"
+        )
+        self.duration_label = QLabel("0ms")
+        self.duration_label.setStyleSheet(
+            f"color: {Theme.TEXT_SECONDARY}; "
+            f"font-family: {Theme.FONT_MONO}; font-size: 10px;"
+        )
+        info_layout.addWidget(self.conf_label)
+        info_layout.addStretch()
+        info_layout.addWidget(self.duration_label)
 
         layout.addWidget(self.title_label)
-        layout.addWidget(self.target_label)
-        layout.addWidget(self.conf_label)
-        layout.addWidget(self.duration_label)
+        layout.addLayout(target_layout)
+        layout.addWidget(self.progress_bar)
+        layout.addLayout(info_layout)
 
-        # 样式定义
         self.default_style = f"""
             VisionWidget {{
                 background-color: {Theme.BACKGROUND};
@@ -52,19 +86,17 @@ class VisionWidget(QWidget):
         """
         self.setStyleSheet(self.default_style)
 
-        # 闪烁定时器
         self.flash_timer = QTimer(self)
-        self.flash_timer.setInterval(200) # 闪烁持续200ms
+        self.flash_timer.setInterval(200)
         self.flash_timer.setSingleShot(True)
         self.flash_timer.timeout.connect(lambda: self.setStyleSheet(self.default_style))
 
-    def update_result(self, target_name, confidence, duration):
-        """更新识别结果"""
-        self.target_label.setText(f"识别: {target_name}")
+    def update_result(self, target_name: str, confidence: float, duration: str) -> None:
+        self.target_label.setText(target_name)
         self.conf_label.setText(f"置信度: {confidence*100:.1f}%")
-        self.duration_label.setText(f"耗时: {duration}")
+        self.progress_bar.setValue(int(confidence * 100))
+        self.duration_label.setText(duration)
 
-        # 高置信度时闪烁边框
         if confidence > 0.8:
             self.setStyleSheet(self.active_style)
             self.flash_timer.start()

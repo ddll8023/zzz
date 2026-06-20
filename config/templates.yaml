@@ -17,6 +17,7 @@ templates:
     confidence: 0.9
     chinese_name: "跳过"
     priority: 2
+    focus_next: "confirm_1"
 
   - name: "dialog_1"
     path: "button/dialog_1.png"

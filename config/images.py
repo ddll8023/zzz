@@ -16,6 +16,7 @@ class ButtonTemplate:
     confidence: float
     chinese_name: str
     priority: int
+    focus_next: Optional[str] = None  # 触发后焦点转向的目标模板名（如 "confirm_1"）
 
 
 # 配置路径
@@ -37,7 +38,8 @@ def _load_templates() -> List[ButtonTemplate]:
             key=item.get("key"),
             confidence=item["confidence"],
             chinese_name=item["chinese_name"],
-            priority=item.get("priority", 999)
+            priority=item.get("priority", 999),
+            focus_next=item.get("focus_next")
         ))
     # 按优先级排序
     templates.sort(key=lambda t: t.priority)

@@ -9,6 +9,10 @@ from utils.path_utils import get_base_dir
 
 logger = setup_logger(__name__)
 
+# 模板匹配目标尺寸（所有分辨率截图统一缩放到此尺寸后匹配）
+TARGET_WIDTH = 1920
+TARGET_HEIGHT = 1080
+
 @dataclass
 class RecognitionResult:
     """图像识别结果数据类"""
@@ -64,12 +68,15 @@ class ImageRecognizer:
     def _preprocess_image(self, image: np.ndarray) -> np.ndarray:
         """
         预处理图像
-        如果启用了灰度模式且图像不是灰度图，则进行转换
+        1. 灰度转换
+        2. 统一缩放到 1920x1080（确保模板匹配不受分辨率影响）
         """
-        if self.gray_scale:
-            # 检查图像维度，如果是3维(BGR)则转换为灰度
-            if len(image.shape) == 3:
-                return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        if self.gray_scale and len(image.shape) == 3:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            h, w = gray.shape[:2]
+            if w != TARGET_WIDTH or h != TARGET_HEIGHT:
+                gray = cv2.resize(gray, (TARGET_WIDTH, TARGET_HEIGHT), interpolation=cv2.INTER_AREA)
+            return gray
         return image
 
     def recognize(self, image: np.ndarray, template_name: str, confidence: Optional[float] = None) -> RecognitionResult:
@@ -91,18 +98,21 @@ class ImageRecognizer:
         if template is None:
             return RecognitionResult(False, 0.0, (0, 0), (0, 0, 0, 0))
 
-        # 预处理源图像
+        # 记录原始尺寸（用于后续坐标还原）
+        orig_h, orig_w = image.shape[:2]
+
+        # 预处理源图像（含缩放到目标尺寸）
         processed_img = self._preprocess_image(image)
 
         # 获取模板尺寸 (height, width)
-        h, w = template.shape[:2]
+        th, tw = template.shape[:2]
 
         # 获取源图像尺寸
         img_h, img_w = processed_img.shape[:2]
 
         # 检查源图像是否小于模板，如果是则无法匹配
-        if img_h < h or img_w < w:
-            logger.warning(f"源图像尺寸 ({img_w}x{img_h}) 小于模板 {template_name} 尺寸 ({w}x{h})")
+        if img_h < th or img_w < tw:
+            logger.warning(f"源图像尺寸 ({img_w}x{img_h}) 小于模板 {template_name} 尺寸 ({tw}x{th})")
             return RecognitionResult(False, 0.0, (0, 0), (0, 0, 0, 0))
 
         try:
@@ -113,8 +123,14 @@ class ImageRecognizer:
             # 检查最佳匹配是否超过阈值
             if max_val >= threshold:
                 top_left = max_loc
-                center_x = top_left[0] + w // 2
-                center_y = top_left[1] + h // 2
+                scale_x = orig_w / img_w
+                scale_y = orig_h / img_h
+                rx = int(top_left[0] * scale_x)
+                ry = int(top_left[1] * scale_y)
+                rw = int(tw * scale_x)
+                rh = int(th * scale_y)
+                center_x = rx + rw // 2
+                center_y = ry + rh // 2
 
                 logger.debug(f"识别成功: 模板={template_name}, 置信度={max_val:.3f}, 阈值={threshold}")
 
@@ -122,7 +138,7 @@ class ImageRecognizer:
                     found=True,
                     confidence=float(max_val),
                     center=(center_x, center_y),
-                    rect=(top_left[0], top_left[1], w, h)
+                    rect=(rx, ry, rw, rh)
                 )
             else:
                 logger.debug(f"识别失败: 模板={template_name}, 置信度={max_val:.3f}, 阈值={threshold}")
